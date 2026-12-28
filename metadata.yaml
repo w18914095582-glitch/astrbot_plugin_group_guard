@@ -1,0 +1,7 @@
+name: astrbot_plugin_group_guard
+display_name: 群聊防护与保号守卫
+desc: 在请求发送给 LLM 前执行纯文字限制、字数与越狱注入拦截、用户/群双层限流、每日总次数熔断、AI 前置审核与管理员控制，保护 Gemini API 账号与额度。
+version: 1.0.0
+author: w18914095582-glitch
+repo: https://github.com/w18914095582-glitch/astrbot_plugin_group_guard
+astrbot_version: ">=4.24.0"
