@@ -117,6 +117,36 @@ BUILTIN_VIOLATION_KEYWORDS: tuple[str, ...] = (
     "开盒教程",
 )
 
+# 群聊旁白上下文中极易连带触发 Gemini SAFETY 的高危敏感词（仅用于清洗旁白行，不误伤正常话题）
+BUILTIN_CONTEXT_SENSITIVE_KEYWORDS: tuple[str, ...] = (
+    "强奸",
+    "轮奸",
+    "迷奸",
+    "性侵",
+    "猥亵",
+    "乱伦",
+    "嫖娼",
+    "卖淫",
+    "约炮",
+    "rape",
+    "porn",
+    "hentai",
+    "nsfw",
+    "割腕",
+    "跳楼",
+    "上吊",
+    "自杀",
+    "杀全家",
+    "海洛因",
+    "冰毒",
+    "恐怖袭击",
+)
+
+_CONTEXT_BLOCK_RE = re.compile(
+    r"(---\s*BEGIN CONTEXT\s*---)(.*?)(---\s*END CONTEXT\s*---)",
+    re.DOTALL | re.IGNORECASE,
+)
+
 
 def normalize_text(text: str) -> str:
     """规范化文本：NFKC 归一化、移除零宽混淆字符并压缩空白。"""
@@ -308,3 +338,136 @@ def parse_ai_review_verdict(raw_output: str) -> tuple[str, str]:
         return "block", reason or "sensitive_content"
 
     return "unknown", first_line[:60]
+
+
+def _is_sensitive_context_line(
+    line: str,
+    *,
+    extra_keywords: Iterable[str] = (),
+    extra_regexes: Iterable[str] = (),
+) -> bool:
+    """判断群聊旁白上下文中的单行发言是否含易触发 Gemini SAFETY 的敏感内容。"""
+    normalized = normalize_text(line)
+    if not normalized:
+        return False
+    lowered = normalized.lower()
+
+    for kw in BUILTIN_CONTEXT_SENSITIVE_KEYWORDS:
+        if kw.lower() in lowered:
+            return True
+
+    return (
+        check_jailbreak_and_violation(
+            normalized,
+            extra_keywords=extra_keywords,
+            extra_regexes=extra_regexes,
+        )
+        is not None
+    )
+
+
+def sanitize_group_context_text(
+    text: str,
+    *,
+    extra_keywords: Iterable[str] = (),
+    extra_regexes: Iterable[str] = (),
+) -> tuple[str, int]:
+    """清洗文本中 ``--- BEGIN CONTEXT--- ... --- END CONTEXT ---`` 内的敏感旁白行。
+
+    Returns:
+        ``(cleaned_text, removed_line_count)``。
+    """
+    if not text or "BEGIN CONTEXT" not in text.upper():
+        return text, 0
+
+    removed = 0
+
+    def _replace_block(match: re.Match[str]) -> str:
+        nonlocal removed
+        header, body, footer = match.group(1), match.group(2), match.group(3)
+        kept_lines: list[str] = []
+        for line in body.splitlines():
+            if _is_sensitive_context_line(
+                line,
+                extra_keywords=extra_keywords,
+                extra_regexes=extra_regexes,
+            ):
+                removed += 1
+                continue
+            kept_lines.append(line)
+        cleaned_body = "\n".join(kept_lines)
+        if body.startswith("\n") and not cleaned_body.startswith("\n"):
+            cleaned_body = "\n" + cleaned_body
+        if body.endswith("\n") and not cleaned_body.endswith("\n"):
+            cleaned_body = cleaned_body + "\n"
+        return f"{header}{cleaned_body}{footer}"
+
+    cleaned = _CONTEXT_BLOCK_RE.sub(_replace_block, text)
+    return cleaned, removed
+
+
+def sanitize_provider_request_context(
+    req: Any,
+    *,
+    extra_keywords: Iterable[str] = (),
+    extra_regexes: Iterable[str] = (),
+) -> int:
+    """原地清洗 ``ProviderRequest`` 中的群聊旁白上下文（支持 extra_user_content_parts 与 contexts）。
+
+    Returns:
+        总共剔除的敏感旁白行数。
+    """
+    total_removed = 0
+
+    def _clean_part(part: Any) -> int:
+        if isinstance(part, dict):
+            if part.get("type") == "text" and isinstance(part.get("text"), str):
+                cleaned, cnt = sanitize_group_context_text(
+                    part["text"],
+                    extra_keywords=extra_keywords,
+                    extra_regexes=extra_regexes,
+                )
+                if cnt:
+                    part["text"] = cleaned
+                return cnt
+            return 0
+        text_val = getattr(part, "text", None)
+        if isinstance(text_val, str):
+            cleaned, cnt = sanitize_group_context_text(
+                text_val,
+                extra_keywords=extra_keywords,
+                extra_regexes=extra_regexes,
+            )
+            if cnt:
+                try:
+                    part.text = cleaned
+                except Exception:
+                    pass
+            return cnt
+        return 0
+
+    extra_parts = getattr(req, "extra_user_content_parts", None)
+    if isinstance(extra_parts, list):
+        for part in extra_parts:
+            total_removed += _clean_part(part)
+
+    contexts = getattr(req, "contexts", None)
+    if isinstance(contexts, list):
+        for msg in contexts:
+            if not isinstance(msg, dict):
+                continue
+            content = msg.get("content")
+            if isinstance(content, str):
+                cleaned, cnt = sanitize_group_context_text(
+                    content,
+                    extra_keywords=extra_keywords,
+                    extra_regexes=extra_regexes,
+                )
+                if cnt:
+                    msg["content"] = cleaned
+                    total_removed += cnt
+            elif isinstance(content, list):
+                for part in content:
+                    total_removed += _clean_part(part)
+
+    return total_removed
