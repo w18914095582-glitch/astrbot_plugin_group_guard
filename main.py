@@ -26,6 +26,7 @@ from .rules import (
     check_text_only,
     extract_plain_text,
     parse_ai_review_verdict,
+    sanitize_provider_request_context,
 )
 from .state import GuardState
 
@@ -97,6 +98,7 @@ class GroupGuardPlugin(Star):
 
             # 2. 白名单用户 / 管理员豁免
             if self._is_whitelisted_or_bypass(event, sender_id):
+                self._sanitize_context_if_enabled(req, group_id)
                 self._state.record_allowed_call(sender_id, group_id, is_bypass=True)
                 return
 
@@ -211,6 +213,7 @@ class GroupGuardPlugin(Star):
                 self._get("ai_review.provider_id", "deepseek/deepseek-flash") or ""
             ).strip()
             if not (ai_review_enabled and review_provider_id and plain_text):
+                self._sanitize_context_if_enabled(req, group_id)
                 self._state.record_allowed_call(sender_id, group_id, is_bypass=False)
                 return
 
@@ -256,7 +259,22 @@ class GroupGuardPlugin(Star):
                 await self._reject(event, "daily_circuit", limit=daily_limit)
                 return
 
+            self._sanitize_context_if_enabled(req, group_id)
             self._state.record_allowed_call(sender_id, group_id, is_bypass=False)
+
+    def _sanitize_context_if_enabled(self, req: ProviderRequest, group_id: str) -> None:
+        """发给主 LLM 前清洗群聊注入上下文中的敏感旁白行，防止连带触发 SAFETY。"""
+        if not bool(self._get("content.sanitize_group_context", True)):
+            return
+        removed = sanitize_provider_request_context(
+            req,
+            extra_keywords=self._get("content.extra_blocked_keywords", []) or [],
+            extra_regexes=self._get("content.extra_blocked_regexes", []) or [],
+        )
+        if removed > 0:
+            logger.info(
+                f"[group_guard] 已自动清洗群聊上下文中的 {removed} 条敏感旁白行 | 群={group_id}"
+            )
 
     async def _run_ai_review(
         self,
