@@ -93,6 +93,12 @@
         "hint": "在本地匹配常见提示词注入、越狱与高危风控关键词，命中直接拦截",
         "default": true
       },
+      "sanitize_group_context": {
+        "type": "bool",
+        "description": "自动清洗群聊上下文中的敏感旁白行",
+        "hint": "发给 LLM 前自动剔除注入的群聊旁白记录中含高危敏感词的发言行，防止路人暴论连带触发 Gemini SAFETY",
+        "default": true
+      },
       "extra_blocked_keywords": {
         "type": "list",
         "description": "自定义拦截关键词",
