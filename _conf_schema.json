@@ -1,0 +1,247 @@
+{
+  "guard": {
+    "type": "object",
+    "description": "基础开关与白名单",
+    "items": {
+      "enabled": {
+        "type": "bool",
+        "description": "启用防护插件",
+        "hint": "关闭后放行所有 LLM 请求，等价于停用本插件的拦截功能",
+        "default": true
+      },
+      "group_only": {
+        "type": "bool",
+        "description": "仅对群聊生效",
+        "hint": "开启后仅拦截群聊中的 LLM 请求，私聊不受限制",
+        "default": true
+      },
+      "monitored_groups": {
+        "type": "list",
+        "description": "受控群列表",
+        "hint": "仅对这些群启用防护（填群号或「平台:群号」）；留空表示对所有群生效",
+        "default": []
+      },
+      "whitelist_groups": {
+        "type": "list",
+        "description": "白名单群",
+        "hint": "这些群豁免全部防护限制（填群号或「平台:群号」）",
+        "default": []
+      },
+      "whitelist_users": {
+        "type": "list",
+        "description": "白名单用户 ID",
+        "hint": "这些用户豁免纯文字、长度、越狱、冷却与熔断限制，一行一个",
+        "default": []
+      },
+      "admin_users": {
+        "type": "list",
+        "description": "管理员 ID 列表",
+        "hint": "有权使用 /guard 管理指令的用户 ID（AstrBot 全局管理员自动拥有权限）",
+        "default": []
+      },
+      "admin_bypass": {
+        "type": "bool",
+        "description": "管理员豁免防护",
+        "hint": "开启后管理员（未手动全局暂停时）不受内容、冷却与每日熔断限制",
+        "default": true
+      },
+      "silent_when_not_mentioned": {
+        "type": "bool",
+        "description": "未 @机器人 时静默拦截（不说话）",
+        "hint": "开启后，自动回复/随机插话触发拦截（如接到涩图或擦边）时静默闭嘴；只有别人主动 @机器人 或引用机器人消息时才回复提示语",
+        "default": true
+      }
+    }
+  },
+  "content": {
+    "type": "object",
+    "description": "纯文字、长度与越狱拦截",
+    "items": {
+      "text_only": {
+        "type": "bool",
+        "description": "仅允许纯文字消息",
+        "hint": "拦截图片、语音、视频、文件、转发、卡片等非纯文本消息，不调用 LLM",
+        "default": true
+      },
+      "silent_non_text": {
+        "type": "bool",
+        "description": "即使 @机器人 发图也静默不回复",
+        "hint": "关闭（默认）：主动 @机器人 发图会回复提示语，自动回复接到图则由上方「未 @机器人 时静默拦截」控制为不说话；开启：所有非纯文本一律静默",
+        "default": false
+      },
+      "allow_face": {
+        "type": "bool",
+        "description": "允许附带系统表情（Face）",
+        "hint": "关闭时连 QQ 系统黄豆表情也会按非纯文本拦截",
+        "default": false
+      },
+      "allow_reply_text": {
+        "type": "bool",
+        "description": "允许引用纯文字消息",
+        "hint": "开启后引用纯文字消息可放行；若被引用的消息含图片/语音/视频/文件仍会拦截",
+        "default": true
+      },
+      "max_length": {
+        "type": "int",
+        "description": "单条消息最大字数",
+        "hint": "超过该字数直接拒答且不调用 LLM；设为 0 表示不限制",
+        "default": 150
+      },
+      "enable_jailbreak_filter": {
+        "type": "bool",
+        "description": "启用越狱/注入/违规词拦截",
+        "hint": "在本地匹配常见提示词注入、越狱与高危风控关键词，命中直接拦截",
+        "default": true
+      },
+      "extra_blocked_keywords": {
+        "type": "list",
+        "description": "自定义拦截关键词",
+        "hint": "补充需要拦截的关键词，大小写不敏感，一行一个",
+        "default": []
+      },
+      "extra_blocked_regexes": {
+        "type": "list",
+        "description": "自定义拦截正则",
+        "hint": "补充需要拦截的正则表达式（忽略大小写），一行一个",
+        "default": []
+      }
+    }
+  },
+  "ai_review": {
+    "type": "object",
+    "description": "AI 前置内容审核（DeepSeek 挡枪）",
+    "items": {
+      "enabled": {
+        "type": "bool",
+        "description": "启用前置 AI 审核",
+        "hint": "在发给 Gemini 之前，先让低风控模型（如 DeepSeek）检查是否擦边、越狱或违规",
+        "default": true
+      },
+      "provider_id": {
+        "type": "string",
+        "description": "前置审核模型（Provider）",
+        "hint": "直接从 AstrBot 已配置的模型中选择低风控审核模型（例如 deepseek/deepseek-flash）；留空时不执行 AI 前置审核",
+        "default": "",
+        "_special": "select_provider"
+      },
+      "timeout_seconds": {
+        "type": "int",
+        "description": "审核超时时间（秒）",
+        "hint": "超过该时间未返回结果则按下方异常策略处理，建议 5~10 秒",
+        "default": 8
+      },
+      "fail_open": {
+        "type": "bool",
+        "description": "审核异常时放行",
+        "hint": "关闭（推荐保号）：审核超时或报错时直接拦截，不发给 Gemini；开启：审核异常时放行",
+        "default": false
+      },
+      "custom_criteria": {
+        "type": "text",
+        "description": "额外审核要求（可选）",
+        "hint": "补充给审核模型的判定规则，例如某类特定敏感话题直接判定为 BLOCK",
+        "default": "",
+        "editor_mode": true
+      }
+    }
+  },
+  "rate_limit": {
+    "type": "object",
+    "description": "双层冷却、群限流与每日熔断",
+    "items": {
+      "user_cooldown_seconds": {
+        "type": "int",
+        "description": "单用户冷却时间（秒）",
+        "hint": "同一用户两次成功调用 LLM 之间的最小间隔；设为 0 表示不限制",
+        "default": 15
+      },
+      "group_rpm_limit": {
+        "type": "int",
+        "description": "单群每分钟最大调用次数",
+        "hint": "按最近 60 秒滑动窗口统计单群调用次数；设为 0 表示不限制",
+        "default": 10
+      },
+      "daily_global_limit": {
+        "type": "int",
+        "description": "每日全局总调用上限（熔断阈值）",
+        "hint": "当天总调用次数达到此值后自动暂停调 API，次日 0 点自动重置；设为 0 表示不限制",
+        "default": 500
+      },
+      "silent_rate_limit": {
+        "type": "bool",
+        "description": "限流时静默拦截",
+        "hint": "开启后触发个人冷却或群每分钟限流时不回复提示语，避免大群刷屏",
+        "default": false
+      }
+    }
+  },
+  "message": {
+    "type": "object",
+    "description": "拦截提示语",
+    "items": {
+      "paused": {
+        "type": "text",
+        "description": "手动暂停提示",
+        "hint": "管理员使用 /guard off 暂停 LLM 后的回复内容",
+        "default": "⏸️ 当前 AI 回复已由管理员临时暂停，请稍后再试。",
+        "editor_mode": true
+      },
+      "non_text": {
+        "type": "text",
+        "description": "非纯文本拦截提示",
+        "hint": "收到图片、语音、视频、文件等非纯文本消息时的回复",
+        "default": "🚫 本群当前仅支持纯文字对话，不支持图片、语音、视频或文件哦。",
+        "editor_mode": true
+      },
+      "too_long": {
+        "type": "text",
+        "description": "超长文本拦截提示",
+        "hint": "可用占位符：{length}、{max_length}",
+        "default": "📏 消息太长啦（当前 {length} 字），请精简到 {max_length} 字以内再发送。",
+        "editor_mode": true
+      },
+      "jailbreak": {
+        "type": "text",
+        "description": "越狱/注入/违规拦截提示",
+        "hint": "命中提示词注入、越狱或违规词时的回复",
+        "default": "这种请求极其可疑，绝对不行喵",
+        "editor_mode": true
+      },
+      "user_cooldown": {
+        "type": "text",
+        "description": "单用户冷却提示",
+        "hint": "可用占位符：{remaining}",
+        "default": "⏳ 发言太快啦，请等待 {remaining} 秒后再试。",
+        "editor_mode": true
+      },
+      "group_rpm": {
+        "type": "text",
+        "description": "单群每分钟限流提示",
+        "hint": "可用占位符：{limit}、{retry_after}",
+        "default": "🚦 本群当前对话过于频繁（每分钟上限 {limit} 次），请 {retry_after} 秒后再试。",
+        "editor_mode": true
+      },
+      "daily_circuit": {
+        "type": "text",
+        "description": "每日总次数熔断提示",
+        "hint": "可用占位符：{limit}",
+        "default": "🔌 今日 AI 总调用次数已达上限（{limit} 次），已自动触发保号熔断，次日 0 点自动恢复。",
+        "editor_mode": true
+      },
+      "ai_review_blocked": {
+        "type": "text",
+        "description": "AI 前置审核拦截提示",
+        "hint": "DeepSeek 审核判定消息含擦边/违规/越狱时的回复",
+        "default": "这种请求极其可疑，绝对不行喵",
+        "editor_mode": true
+      },
+      "ai_review_error": {
+        "type": "text",
+        "description": "AI 审核异常拦截提示",
+        "hint": "当「审核异常时放行」关闭且审核超时/出错时的回复",
+        "default": "⚠️ 安全审核服务暂时超时，为保护账号本次暂不回复，请稍后再试。",
+        "editor_mode": true
+      }
+    }
+  }
+}
